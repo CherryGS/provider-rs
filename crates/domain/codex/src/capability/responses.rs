@@ -10,7 +10,7 @@
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{collections::BTreeMap, error, fmt, mem, str};
+use std::{borrow::Cow, collections::BTreeMap, error, fmt, mem, str};
 
 pub use crate::Credentials;
 use crate::ExposeSecret;
@@ -155,14 +155,10 @@ pub struct EventStream {
 impl EventStream {
     pub async fn next(&mut self) -> Result<Option<Event>, Error> {
         loop {
-            let frame = if let Some(frame) = self.buffer.take_frame() {
-                frame
-            } else if self.finished {
-                if self.buffer.bytes.is_empty() {
+            let Some(frame) = self.buffer.take_frame(self.finished) else {
+                if self.finished {
                     return Ok(None);
                 }
-                mem::take(&mut self.buffer.bytes)
-            } else {
                 let status = self.response.status();
                 match self
                     .response
@@ -170,22 +166,17 @@ impl EventStream {
                     .await
                     .map_err(|source| Error::BodyRead { status, source })?
                 {
-                    Some(chunk) => {
-                        self.buffer.bytes.extend_from_slice(&chunk);
-                        continue;
-                    }
-                    None => {
-                        self.finished = true;
-                        continue;
-                    }
+                    Some(chunk) => self.buffer.append(&chunk),
+                    None => self.finished = true,
                 }
+                continue;
             };
 
-            match parse_frame(&frame)? {
+            match parse_frame(frame)? {
                 ParsedFrame::Event(event) => return Ok(Some(event)),
                 ParsedFrame::Done => {
                     self.finished = true;
-                    self.buffer.bytes.clear();
+                    self.buffer = FrameBuffer::default();
                     return Ok(None);
                 }
                 ParsedFrame::Ignore => {}
@@ -335,13 +326,26 @@ fn response_header(response: &reqwest::Response, name: &str) -> Option<Box<str>>
 #[derive(Debug, Default)]
 struct FrameBuffer {
     bytes: Vec<u8>,
+    frame_start: usize,
     scanned: usize,
     line_start: usize,
     skip_lf: bool,
 }
 
 impl FrameBuffer {
-    fn take_frame(&mut self) -> Option<Vec<u8>> {
+    fn append(&mut self, chunk: &[u8]) {
+        // Compact only when more input is needed. Complete frames from the
+        // same chunk are borrowed in place without shifting the unread tail.
+        if self.frame_start > 0 {
+            self.bytes.drain(..self.frame_start);
+            self.scanned -= self.frame_start;
+            self.line_start -= self.frame_start;
+            self.frame_start = 0;
+        }
+        self.bytes.extend_from_slice(chunk);
+    }
+
+    fn take_frame(&mut self, eof: bool) -> Option<&[u8]> {
         while let Some(&byte) = self.bytes.get(self.scanned) {
             let index = self.scanned;
             self.scanned += 1;
@@ -357,13 +361,14 @@ impl FrameBuffer {
                 let empty_line = index == self.line_start;
                 self.line_start = self.scanned;
                 if empty_line {
-                    let mut frame: Vec<_> = self.bytes.drain(..self.scanned).collect();
-                    frame.truncate(index);
-                    self.scanned = 0;
-                    self.line_start = 0;
-                    return Some(frame);
+                    let start = mem::replace(&mut self.frame_start, self.scanned);
+                    return Some(&self.bytes[start..index]);
                 }
             }
+        }
+        if eof && self.frame_start < self.bytes.len() {
+            let start = mem::replace(&mut self.frame_start, self.bytes.len());
+            return Some(&self.bytes[start..]);
         }
         None
     }
@@ -377,8 +382,7 @@ enum ParsedFrame {
 
 fn parse_frame(frame: &[u8]) -> Result<ParsedFrame, Error> {
     let frame = str::from_utf8(frame).map_err(Error::Utf8)?;
-    let mut data = String::new();
-    let mut saw_data = false;
+    let mut data: Option<Cow<'_, str>> = None;
 
     for line in frame.split(['\r', '\n']) {
         let value = if line == "data" {
@@ -389,16 +393,18 @@ fn parse_frame(frame: &[u8]) -> Result<ParsedFrame, Error> {
             continue;
         };
 
-        if saw_data {
+        if let Some(data) = &mut data {
+            let data = data.to_mut();
             data.push('\n');
+            data.push_str(value);
+        } else {
+            data = Some(Cow::Borrowed(value));
         }
-        data.push_str(value);
-        saw_data = true;
     }
 
-    if !saw_data {
+    let Some(data) = data else {
         return Ok(ParsedFrame::Ignore);
-    }
+    };
     if data == "[DONE]" {
         return Ok(ParsedFrame::Done);
     }
@@ -441,15 +447,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn borrows_batched_frames_and_emits_a_partial_tail_once_at_eof() {
+        let mut buffer = FrameBuffer::default();
+        let wire = b"data: first\n\ndata: second\r\rdata: th";
+        buffer.append(wire);
+        let first = buffer.bytes.as_ptr();
+        let second = buffer.bytes[b"data: first\n\n".len()..].as_ptr();
+        assert_eq!(buffer.take_frame(false).unwrap().as_ptr(), first);
+        assert_eq!(buffer.take_frame(false).unwrap().as_ptr(), second);
+        assert!(buffer.take_frame(false).is_none());
+        buffer.append(b"ird");
+        assert!(buffer.take_frame(false).is_none());
+        assert_eq!(buffer.take_frame(true), Some(b"data: third".as_slice()));
+        assert!(buffer.take_frame(true).is_none());
+    }
+
     fn assert_decodes_chunks(wire: &[u8]) {
         for chunk_size in 1..=wire.len() {
             let mut buffer = FrameBuffer::default();
             let mut events = Vec::new();
             let mut done = 0;
             for chunk in wire.chunks(chunk_size) {
-                buffer.bytes.extend_from_slice(chunk);
-                while let Some(frame) = buffer.take_frame() {
-                    match parse_frame(&frame).expect("valid SSE frame") {
+                buffer.append(chunk);
+                while let Some(frame) = buffer.take_frame(false) {
+                    match parse_frame(frame).expect("valid SSE frame") {
                         ParsedFrame::Event(event) => events.push(event),
                         ParsedFrame::Done => done += 1,
                         ParsedFrame::Ignore => {}
