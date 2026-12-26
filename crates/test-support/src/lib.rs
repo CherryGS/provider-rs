@@ -20,8 +20,17 @@ pub fn serve(
     content_type: &'static str,
     response_body: impl AsRef<[u8]>,
 ) -> (String, Receiver<String>) {
+    serve_with_headers(status, content_type, &[], response_body)
+}
+
+pub fn serve_with_headers(
+    status: &'static str,
+    content_type: &'static str,
+    headers: &'static [(&'static str, &'static str)],
+    response_body: impl AsRef<[u8]>,
+) -> (String, Receiver<String>) {
     let body = response_body.as_ref();
-    serve_with_length(status, content_type, body, body.len())
+    serve_with_length(status, content_type, headers, body, body.len())
 }
 
 /// Sends a partial body and closes the connection before Content-Length is met.
@@ -29,12 +38,13 @@ pub fn serve_truncated(
     status: &'static str,
     content_type: &'static str,
 ) -> (String, Receiver<String>) {
-    serve_with_length(status, content_type, b"{}", 4)
+    serve_with_length(status, content_type, &[], b"{}", 4)
 }
 
 fn serve_with_length(
     status: &'static str,
     content_type: &'static str,
+    headers: &'static [(&'static str, &'static str)],
     response_body: &[u8],
     content_length: usize,
 ) -> (String, Receiver<String>) {
@@ -54,10 +64,13 @@ fn serve_with_length(
             .expect("send captured request");
         write!(
             stream,
-            "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-            content_length
+            "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {content_length}\r\nconnection: close\r\n"
         )
         .expect("write response headers");
+        for (name, value) in headers {
+            write!(stream, "{name}: {value}\r\n").expect("write response header");
+        }
+        stream.write_all(b"\r\n").expect("finish response headers");
         stream
             .write_all(&response_body)
             .expect("write response body");

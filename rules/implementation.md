@@ -10,7 +10,9 @@ Use Just recipes rather than raw Cargo commands.
 - `just rust-lint` — lint the workspace, all targets.
 - `just rust-test-code <package> [args]` — run one package's code tests.
 - `just rust-test-doc <package> [args]` — run one package's doc tests.
-- `just rust-test-all` — run every workspace test.
+- `just rust-test-all` — run workspace code tests and doctests, excluding live tests.
+- `just rust-test-live [args]` — run the live Codex tests with `CODEX_AUTH_PATH`.
+  The Responses test consumes generation quota.
 - `just rust-finalize` — full gate: fix, format, format check, lint, test all.
 
 ## Rust rules

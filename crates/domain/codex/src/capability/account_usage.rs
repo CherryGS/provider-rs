@@ -412,40 +412,7 @@ async fn fetch_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread::{self, JoinHandle},
-    };
-
-    fn serve_once(status: &str, body: &str) -> (String, JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/usage", listener.local_addr().unwrap());
-        let status = status.to_owned();
-        let body = body.to_owned();
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                let read = stream.read(&mut buffer).unwrap();
-                if read == 0 {
-                    break;
-                }
-                request.extend_from_slice(&buffer[..read]);
-            }
-
-            write!(
-                stream,
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-
-            String::from_utf8(request).unwrap()
-        });
-        (endpoint, handle)
-    }
+    use provider_test_support::serve_json;
 
     #[tokio::test]
     async fn fetches_usage() {
@@ -488,7 +455,7 @@ mod tests {
             "rate_limit_reached_type": {"type": "unknown"},
             "rate_limit_reset_credits": {"available_count": 2}
         }"#;
-        let (endpoint, server) = serve_once("200 OK", body);
+        let (base_url, requests) = serve_json("200 OK", body);
 
         let usage = fetch_from(
             &Client::new(),
@@ -496,11 +463,14 @@ mod tests {
                 access_token: &crate::SecretString::from("token"),
                 account_id: &crate::SecretString::from("account"),
             },
-            &endpoint,
+            &format!("{base_url}/usage"),
         )
         .await
         .unwrap();
-        let request = server.join().unwrap().to_ascii_lowercase();
+        let request = requests
+            .recv()
+            .expect("captured request")
+            .to_ascii_lowercase();
 
         assert!(request.starts_with("get /usage http/1.1\r\n"));
         assert!(request.contains("\r\nauthorization: bearer token\r\n"));
@@ -522,7 +492,7 @@ mod tests {
 
     #[tokio::test]
     async fn preserves_unsuccessful_response() {
-        let (endpoint, server) = serve_once("401 Unauthorized", r#"{"detail":"unauthorized"}"#);
+        let (base_url, requests) = serve_json("401 Unauthorized", r#"{"detail":"unauthorized"}"#);
 
         let error = fetch_from(
             &Client::new(),
@@ -530,11 +500,11 @@ mod tests {
                 access_token: &crate::SecretString::from("bad-token"),
                 account_id: &crate::SecretString::from("account"),
             },
-            &endpoint,
+            &format!("{base_url}/usage"),
         )
         .await
         .unwrap_err();
-        server.join().unwrap();
+        requests.recv().expect("captured request");
 
         assert_eq!(error.kind(), ErrorKind::HttpResponse);
         assert_eq!(error.status(), Some(StatusCode::UNAUTHORIZED));
@@ -544,7 +514,7 @@ mod tests {
 
     #[tokio::test]
     async fn preserves_invalid_typed_response_without_displaying_it() {
-        let (endpoint, server) = serve_once("200 OK", "not JSON");
+        let (base_url, requests) = serve_json("200 OK", "not JSON");
 
         let error = fetch_from(
             &Client::new(),
@@ -552,11 +522,11 @@ mod tests {
                 access_token: &crate::SecretString::from("secret-token"),
                 account_id: &crate::SecretString::from("secret-account"),
             },
-            &endpoint,
+            &format!("{base_url}/usage"),
         )
         .await
         .unwrap_err();
-        server.join().unwrap();
+        requests.recv().expect("captured request");
 
         assert_eq!(error.kind(), ErrorKind::Decode);
         assert_eq!(error.raw_body(), Some("not JSON"));

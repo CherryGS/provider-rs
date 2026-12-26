@@ -478,12 +478,7 @@ struct StandardClaims {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        sync::mpsc::{self, Receiver},
-        thread,
-    };
+    use provider_test_support::serve_json;
 
     #[test]
     fn begins_pkce_login_without_exposing_verifier() {
@@ -536,7 +531,7 @@ mod tests {
             "refresh_token": "refresh-1"
         })
         .to_string();
-        let (base_url, requests) = serve(&[("200 OK", body)]);
+        let (base_url, requests) = serve_json("200 OK", body);
         let pending = begin_login_at(&base_url, "test-client", DEFAULT_REDIRECT_URI.to_owned())
             .expect("valid login");
         let state = pending.state().to_owned();
@@ -573,7 +568,7 @@ mod tests {
             "refresh_token": "refresh-2"
         })
         .to_string();
-        let (base_url, requests) = serve(&[("200 OK", body)]);
+        let (base_url, requests) = serve_json("200 OK", body);
 
         let refreshed = refresh_at(
             &Client::new(),
@@ -613,7 +608,7 @@ mod tests {
             "access_token": jwt(r#"{"exp":3000}"#)
         })
         .to_string();
-        let (base_url, _requests) = serve(&[("200 OK", body)]);
+        let (base_url, _requests) = serve_json("200 OK", body);
 
         let error = refresh_at(
             &Client::new(),
@@ -636,7 +631,7 @@ mod tests {
             refresh_token: "refresh-1".into(),
             account_id: "account-1".into(),
         };
-        let (base_url, requests) = serve(&[("200 OK", "{}".to_owned())]);
+        let (base_url, requests) = serve_json("200 OK", "{}");
 
         revoke_at(
             &Client::new(),
@@ -738,60 +733,6 @@ mod tests {
         );
         assert_eq!(error.raw_body(), None);
         assert!(!error.to_string().contains("secret"));
-    }
-
-    fn serve(responses: &[(&str, String)]) -> (String, Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
-        let address = listener.local_addr().expect("test server address");
-        let responses = responses
-            .iter()
-            .map(|(status, body)| ((*status).to_owned(), body.clone()))
-            .collect::<Vec<_>>();
-        let (sender, receiver) = mpsc::channel();
-
-        thread::spawn(move || {
-            for (status, body) in responses {
-                let (mut stream, _) = listener.accept().expect("accept request");
-                let request = read_request(&mut stream);
-                sender
-                    .send(String::from_utf8(request).expect("UTF-8 request"))
-                    .expect("send captured request");
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .expect("write response");
-            }
-        });
-
-        (format!("http://{address}"), receiver)
-    }
-
-    fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
-        let mut request = Vec::new();
-        let mut buffer = [0; 1024];
-        loop {
-            let read = stream.read(&mut buffer).expect("read request");
-            if read == 0 {
-                break;
-            }
-            request.extend_from_slice(&buffer[..read]);
-            let Some(header_end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
-                continue;
-            };
-            let headers = std::str::from_utf8(&request[..header_end]).expect("UTF-8 headers");
-            let content_length = headers
-                .lines()
-                .filter_map(|line| line.split_once(':'))
-                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            if request.len() >= header_end + 4 + content_length {
-                break;
-            }
-        }
-        request
     }
 
     provider_test_support::test_error_redaction!(Error, Decode);

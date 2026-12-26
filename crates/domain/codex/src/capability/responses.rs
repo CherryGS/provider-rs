@@ -411,12 +411,8 @@ fn parse_frame(frame: &[u8]) -> Result<ParsedFrame, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use provider_test_support::{serve, serve_json, serve_with_headers};
     use serde_json::json;
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread::{self, JoinHandle},
-    };
 
     #[test]
     fn parses_line_endings_across_chunk_boundaries() {
@@ -474,9 +470,9 @@ mod tests {
 
     #[tokio::test]
     async fn streams_cr_terminated_events_without_losing_following_frames() {
-        let (endpoint, server) = serve_once(
+        let (base_url, requests) = serve(
             "200 OK",
-            "",
+            "text/event-stream",
             concat!(
                 "event: message\rdata: {\"type\":\"response.created\"}\r\r\n",
                 "data: {\"type\":\"response.completed\"}\n\r",
@@ -490,7 +486,7 @@ mod tests {
                 &crate::SecretString::from("account"),
             ),
             &Request::new("model", Vec::new()),
-            &endpoint,
+            &format!("{base_url}/responses"),
         )
         .await
         .expect("stream opens");
@@ -514,7 +510,7 @@ mod tests {
         );
         assert!(events.next().await.expect("done").is_none());
         assert!(events.next().await.expect("still done").is_none());
-        server.join().expect("server finishes");
+        requests.recv().expect("captured request");
     }
 
     #[tokio::test]
@@ -549,50 +545,6 @@ mod tests {
         }
     }
 
-    fn serve_once(status: &str, headers: &str, body: &str) -> (String, JoinHandle<Vec<u8>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/responses", listener.local_addr().unwrap());
-        let status = status.to_owned();
-        let headers = headers.to_owned();
-        let body = body.to_owned();
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 4096];
-            loop {
-                let read = stream.read(&mut buffer).unwrap();
-                if read == 0 {
-                    break;
-                }
-                request.extend_from_slice(&buffer[..read]);
-                let Some(header_end) = request.windows(4).position(|window| window == b"\r\n\r\n")
-                else {
-                    continue;
-                };
-                let headers = str::from_utf8(&request[..header_end]).unwrap();
-                let content_length = headers
-                    .lines()
-                    .filter_map(|line| line.split_once(':'))
-                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                    .map(|(_, value)| value.trim().parse::<usize>().unwrap())
-                    .unwrap_or(0);
-                if request.len() >= header_end + 4 + content_length {
-                    break;
-                }
-            }
-
-            write!(
-                stream,
-                "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-
-            request
-        });
-        (endpoint, handle)
-    }
-
     #[tokio::test]
     async fn streams_response_events() {
         let body = concat!(
@@ -601,9 +553,14 @@ mod tests {
             "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\"}}\n\n",
             "data: [DONE]\n\n",
         );
-        let (endpoint, server) = serve_once(
+        let (base_url, requests) = serve_with_headers(
             "200 OK",
-            "X-Request-Id: req_123\r\nOpenAI-Model: routed-model\r\nX-Codex-Turn-State: state_1\r\n",
+            "text/event-stream",
+            &[
+                ("X-Request-Id", "req_123"),
+                ("OpenAI-Model", "routed-model"),
+                ("X-Codex-Turn-State", "state_1"),
+            ],
             body,
         );
         let input = vec![json!({
@@ -621,7 +578,7 @@ mod tests {
                 account_id: &crate::SecretString::from("account"),
             },
             &request,
-            &endpoint,
+            &format!("{base_url}/responses"),
         )
         .await
         .unwrap();
@@ -642,15 +599,10 @@ mod tests {
         );
         assert!(events.next().await.unwrap().is_none());
 
-        let request = server.join().unwrap();
-        let header_end = request
-            .windows(4)
-            .position(|window| window == b"\r\n\r\n")
-            .unwrap();
-        let headers = str::from_utf8(&request[..header_end])
-            .unwrap()
-            .to_ascii_lowercase();
-        let body: Value = serde_json::from_slice(&request[header_end + 4..]).unwrap();
+        let request = requests.recv().expect("captured request");
+        let (headers, body) = request.split_once("\r\n\r\n").expect("HTTP request");
+        let headers = headers.to_ascii_lowercase();
+        let body: Value = serde_json::from_str(body).expect("JSON request");
 
         assert!(headers.starts_with("post /responses http/1.1\r\n"));
         assert!(headers.contains("\r\nauthorization: bearer token\r\n"));
@@ -669,7 +621,7 @@ mod tests {
     #[tokio::test]
     async fn preserves_unsuccessful_response() {
         let body = r#"{"error":{"message":"denied"}}"#;
-        let (endpoint, server) = serve_once("429 Too Many Requests", "", body);
+        let (base_url, requests) = serve_json("429 Too Many Requests", body);
         let request = Request::new("gpt-test", Vec::new());
 
         let error = stream_from(
@@ -679,11 +631,11 @@ mod tests {
                 account_id: &crate::SecretString::from("account"),
             },
             &request,
-            &endpoint,
+            &format!("{base_url}/responses"),
         )
         .await
         .unwrap_err();
-        server.join().unwrap();
+        requests.recv().expect("captured request");
 
         match &error {
             Error::Response { status, body: raw } => {

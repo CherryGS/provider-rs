@@ -188,52 +188,16 @@ fn validate(credentials: Credentials<'_>, request: &Request) -> Result<(), Error
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread::{self, JoinHandle},
-    };
+    use provider_test_support::serve_json;
 
     use reqwest::StatusCode;
 
     use super::*;
 
-    fn serve_once(status: &str, body: &str) -> (String, JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
-        let endpoint = format!(
-            "http://{}/backend-api/codex/models",
-            listener.local_addr().expect("test server address")
-        );
-        let status = status.to_owned();
-        let body = body.to_owned();
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept request");
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                let read = stream.read(&mut buffer).expect("read request");
-                if read == 0 {
-                    break;
-                }
-                request.extend_from_slice(&buffer[..read]);
-            }
-
-            write!(
-                stream,
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .expect("write response");
-
-            String::from_utf8(request).expect("UTF-8 request")
-        });
-        (endpoint, handle)
-    }
-
     #[tokio::test]
     async fn lists_compatible_models() {
         let body = r#"{"models":[{"slug":"gpt-test","display_name":"GPT Test","description":"Test model","default_reasoning_level":"medium","visibility":"list","supported_in_api":true,"priority":1,"context_window":272000,"shell_type":"shell_command"}],"catalog_version":2}"#;
-        let (endpoint, server) = serve_once("200 OK", body);
+        let (base_url, requests) = serve_json("200 OK", body);
 
         let response = list_at(
             &Client::new(),
@@ -242,7 +206,7 @@ mod tests {
                 account_id: &crate::SecretString::from("test-account"),
             },
             &Request::new("0.99.0"),
-            &endpoint,
+            &format!("{base_url}/backend-api/codex/models"),
         )
         .await
         .expect("request succeeds");
@@ -256,7 +220,7 @@ mod tests {
         );
         assert_eq!(response.extra.get("catalog_version"), Some(&Value::from(2)));
 
-        let request = server.join().expect("test server completes");
+        let request = requests.recv().expect("captured request");
         let (headers, request_body) = request.split_once("\r\n\r\n").expect("HTTP request");
         let headers = headers.to_ascii_lowercase();
         assert!(
@@ -270,7 +234,7 @@ mod tests {
     #[tokio::test]
     async fn preserves_unsuccessful_status_and_body() {
         let body = r#"{"detail":"unauthorized"}"#;
-        let (endpoint, server) = serve_once("401 Unauthorized", body);
+        let (base_url, requests) = serve_json("401 Unauthorized", body);
 
         let error = list_at(
             &Client::new(),
@@ -279,14 +243,14 @@ mod tests {
                 account_id: &crate::SecretString::from("test-account"),
             },
             &Request::new("0.99.0"),
-            &endpoint,
+            &format!("{base_url}/backend-api/codex/models"),
         )
         .await
         .expect_err("request fails");
 
         assert_eq!(error.status(), Some(StatusCode::UNAUTHORIZED));
         assert_eq!(error.raw_body(), Some(body));
-        server.join().expect("test server completes");
+        requests.recv().expect("captured request");
     }
 
     #[tokio::test]

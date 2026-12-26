@@ -114,6 +114,13 @@ Run the complete formatting, lint, and test gate with:
 just rust-finalize
 ```
 
+`just rust-test-all` runs workspace code tests and doctests. The two live
+Codex tests are ignored by default, even when `CODEX_AUTH_PATH` is set.
+To run them, set `CODEX_AUTH_PATH` to a Codex auth file and use
+`just rust-test-live`. This queries account usage and sends a generation
+request that consumes quota. Set `CODEX_RESPONSES_MODEL` to override the
+model. To query usage alone, run `just rust-test-live fetches_usage_with_env_auth`.
+
 See [`project-doc/INTENT.md`](project-doc/INTENT.md) for project scope and
 [`project-doc/design/standard/`](project-doc/design/standard/) for settled design
 contracts.
