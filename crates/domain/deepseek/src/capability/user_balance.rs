@@ -125,22 +125,13 @@ async fn get_at(
         .send()
         .await
         .map_err(Error::Exchange)?;
-    let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|source| Error::BodyRead { status, source })?;
-    if !status.is_success() {
-        return Err(Error::Response {
-            status,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        });
-    }
-
-    serde_json::from_slice(&body).map_err(|source| Error::Decode {
-        source,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
+    provider_json::decode(
+        response,
+        |status, source| Error::BodyRead { status, source },
+        |status, body| Error::Response { status, body },
+        |source, body| Error::Decode { source, body },
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -175,6 +166,35 @@ mod tests {
         assert!(headers.starts_with("get /user/balance http/1.1\r\n"));
         assert!(headers.contains("\r\nauthorization: bearer test-key\r\n"));
         assert!(request_body.is_empty());
+    }
+
+    #[tokio::test]
+    async fn decodes_original_bytes_and_only_repairs_text_for_diagnostics() {
+        // Replacing the invalid byte before deserialization would turn this
+        // into a valid balance response and silently corrupt the currency.
+        let body = b"{\"is_available\":true,\"balance_infos\":[{\"currency\":\"\xff\",\"total_balance\":\"1\",\"granted_balance\":\"0\",\"topped_up_balance\":\"1\"}]}";
+        let key = crate::SecretString::from("test-key");
+        for status in ["200 OK", "502 Bad Gateway"] {
+            let (endpoint, _requests) = serve(status, body);
+            let error = get_at(&Client::new(), Credentials::new(&key), &endpoint)
+                .await
+                .expect_err("invalid response");
+            assert_eq!(
+                error.raw_body(),
+                Some(String::from_utf8_lossy(body).as_ref())
+            );
+            if status == "200 OK" {
+                assert!(matches!(error, Error::Decode { .. }));
+            } else {
+                assert!(matches!(
+                    error,
+                    Error::Response {
+                        status: StatusCode::BAD_GATEWAY,
+                        ..
+                    }
+                ));
+            }
+        }
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 hmac.workspace = true
+provider-json.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true

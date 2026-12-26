@@ -162,22 +162,13 @@ async fn search_at(client: &Client, request: &Request, endpoint: &str) -> Result
         .send()
         .await
         .map_err(Error::Exchange)?;
-    let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|source| Error::BodyRead { status, source })?;
-    if !status.is_success() {
-        return Err(Error::Response {
-            status,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        });
-    }
-
-    serde_json::from_slice(&body).map_err(|source| Error::Decode {
-        source,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
+    provider_json::decode(
+        response,
+        |status, source| Error::BodyRead { status, source },
+        |status, body| Error::Response { status, body },
+        |source, body| Error::Decode { source, body },
+    )
+    .await
 }
 
 fn validate(request: &Request) -> Result<(), Error> {

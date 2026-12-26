@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 base64.workspace = true
 rand.workspace = true
+provider-json.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true

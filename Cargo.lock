@@ -818,6 +818,7 @@ dependencies = [
 name = "provider-anthropic"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -831,6 +832,7 @@ name = "provider-civitai"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "serde",
@@ -854,6 +856,7 @@ name = "provider-codex"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "provider-json",
  "provider-test-support",
  "rand",
  "reqwest",
@@ -868,6 +871,7 @@ dependencies = [
 name = "provider-deepseek"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -880,6 +884,7 @@ dependencies = [
 name = "provider-exa"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -889,9 +894,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "provider-json"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "provider-openai"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -904,6 +919,7 @@ dependencies = [
 name = "provider-opencode"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -916,6 +932,7 @@ dependencies = [
 name = "provider-siliconflow"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -932,6 +949,7 @@ version = "0.0.0"
 name = "provider-typesafe"
 version = "0.1.0"
 dependencies = [
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",
@@ -945,6 +963,7 @@ name = "provider-volcengine"
 version = "0.1.0"
 dependencies = [
  "hmac",
+ "provider-json",
  "provider-test-support",
  "reqwest",
  "secrecy",

@@ -418,22 +418,19 @@ fn decode_jwt_payload<T: DeserializeOwned>(token: &str) -> Result<T, Error> {
 }
 
 async fn decode_response<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, Error> {
-    let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|source| Error::BodyRead { status, source })?;
-    let body_text = || String::from_utf8_lossy(&body).into_owned().into_boxed_str();
-    if !status.is_success() {
-        return Err(Error::Response {
+    provider_json::decode(
+        response,
+        |status, source| Error::BodyRead { status, source },
+        |status, body| Error::Response {
             status,
-            body: body_text(),
-        });
-    }
-    serde_json::from_slice(&body).map_err(|source| Error::Decode {
-        source,
-        body: body_text(),
-    })
+            body: body.into_boxed_str(),
+        },
+        |source, body| Error::Decode {
+            source,
+            body: body.into_boxed_str(),
+        },
+    )
+    .await
 }
 
 #[derive(Deserialize)]
