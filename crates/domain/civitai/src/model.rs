@@ -5,6 +5,9 @@ use serde_json::Value;
 
 use crate::hash::Blake3Hash;
 
+mod versions;
+pub use versions::VersionComparisonError;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
@@ -93,6 +96,8 @@ pub struct Stats {
 #[serde(rename_all = "camelCase")]
 pub struct ModelVersion {
     pub id: u64,
+    /// Civitai's display order, independent of publication time.
+    pub index: Option<i32>,
     #[serde(default)]
     pub model_id: Option<u64>,
     pub model: Option<ModelSummary>,

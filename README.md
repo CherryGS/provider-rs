@@ -13,7 +13,7 @@ stability guarantees matter.
 | Provider | Workspace crate / facade feature | Capabilities |
 | --- | --- | --- |
 | Anthropic | `provider-anthropic` / `anthropic` | Messages, token count, model list |
-| Civitai | `provider-civitai` / `civitai` | Model search and detail, version detail and Mini, BLAKE3 lookup and file matching, buffered and streaming previews (image and video) |
+| Civitai | `provider-civitai` / `civitai` | Filtered model search, pagination, model detail, version comparisons, version detail and Mini, BLAKE3 lookup and file matching, buffered and streaming previews (image and video) |
 | Codex | `provider-codex` / `codex` | OAuth, account usage, model list, Responses |
 | DeepSeek | `provider-deepseek` / `deepseek` | Chat Completions, Responses, model list, user balance |
 | Exa | `provider-exa` / `exa` | Search |
@@ -56,6 +56,18 @@ Optional composed clients exist only for providers where they remove useful
 repetition. Standalone capability functions remain the primary API.
 
 With the `civitai` feature, public metadata lookups require no API key.
+Start with `model_search::Request::new("pony")` for text or
+`model_search::Request::for_ids([257749, 410919])` for a set of model IDs.
+Comma-separated `types` and `base_models` become repeated query parameters.
+Use `request.next_request(&response.metadata)` for the next cursor, keeping
+the original filters. Each call fetches one page.
+
+Use `response.model_by_id(id)` to locate a returned model.
+`model.versions_published_after(version_id)` compares publication times
+across all visible base models and preserves Civitai's display order.
+Search filters can hide versions. Use `model_detail::call` for the full
+public list. A missing baseline or unusable timestamp returns an error.
+
 Use `model_version_detail` for the full file list and `model_version_mini`
 for a default or selected file summary.
 

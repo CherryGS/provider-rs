@@ -1,5 +1,60 @@
-use super::{CommercialUse, Model, ModelVersion};
+use super::{CommercialUse, Model, ModelVersion, VersionComparisonError};
 use crate::capability::model_search;
+
+#[test]
+fn compares_visible_publications_independently_of_id_and_display_order() {
+    let result: model_search::Response =
+        serde_json::from_str(include_str!("../../tests/fixtures/models_by_id.json")).unwrap();
+    let checkpoint = result.model_by_id(257749).unwrap();
+    assert!(result.model_by_id(999).is_none());
+    let later = checkpoint.versions_published_after(298112).unwrap();
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].id, 290640);
+    assert!(
+        checkpoint
+            .versions_published_after(290640)
+            .unwrap()
+            .is_empty()
+    );
+    let workflow = result.model_by_id(410919).unwrap();
+    assert_eq!(workflow.version_by_id(458051).unwrap().index, Some(1));
+    let later = workflow.versions_published_after(458051).unwrap();
+    assert!(later.iter().map(|v| v.id).eq([640517, 467126]));
+}
+
+#[test]
+fn compares_instants_and_reports_inconclusive_version_checks() {
+    use VersionComparisonError::{InvalidPublishedAt, MissingPublishedAt, VersionNotVisible};
+    let mut model: Model = serde_json::from_str(r#"{
+        "id":1, "name":"Test","type":"Checkpoint","modelVersions":[
+          {"id":4,"name":"base","publishedAt":"2025-01-01T01:00:00+01:00"},
+          {"id":3,"name":"same","publishedAt":"2025-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"},
+          {"id":2,"name":"later","publishedAt":"2025-01-01T00:00:00.001Z"}
+        ]
+    }"#).unwrap();
+    assert!(
+        model
+            .versions_published_after(4)
+            .unwrap()
+            .iter()
+            .map(|v| v.id)
+            .eq([2])
+    );
+    assert_eq!(
+        model.versions_published_after(0).unwrap_err(),
+        VersionNotVisible(0)
+    );
+    model.model_versions[2].published_at = None;
+    assert_eq!(
+        model.versions_published_after(4).unwrap_err(),
+        MissingPublishedAt(2)
+    );
+    model.model_versions[0].published_at = Some("unknown".into());
+    assert_eq!(
+        model.versions_published_after(4).unwrap_err(),
+        InvalidPublishedAt(4)
+    );
+}
 
 #[test]
 fn decodes_search_metadata_for_checkpoint_and_archive() {
