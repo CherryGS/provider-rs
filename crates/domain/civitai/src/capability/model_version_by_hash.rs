@@ -44,10 +44,11 @@ impl FromStr for Blake3Hash {
         }
 
         let mut bytes = [0; 32];
-        for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
-            let high = decode_hex_digit(pair[0]).ok_or(ParseBlake3HashError::InvalidCharacter)?;
-            let low = decode_hex_digit(pair[1]).ok_or(ParseBlake3HashError::InvalidCharacter)?;
-            bytes[index] = (high << 4) | low;
+        let (pairs, _) = value.as_bytes().as_chunks::<2>();
+        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
+            let high = decode_hex_digit(high).ok_or(ParseBlake3HashError::InvalidCharacter)?;
+            let low = decode_hex_digit(low).ok_or(ParseBlake3HashError::InvalidCharacter)?;
+            *byte = (high << 4) | low;
         }
 
         Ok(Self(bytes))
