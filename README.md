@@ -13,7 +13,7 @@ stability guarantees matter.
 | Provider | Workspace crate / facade feature | Capabilities |
 | --- | --- | --- |
 | Anthropic | `provider-anthropic` / `anthropic` | Messages, token count, model list |
-| Civitai | `provider-civitai` / `civitai` | Model search, model detail, version lookup by BLAKE3, buffered and streaming previews (image and video) |
+| Civitai | `provider-civitai` / `civitai` | Model search and detail, version detail and Mini, BLAKE3 lookup and file matching, buffered and streaming previews (image and video) |
 | Codex | `provider-codex` / `codex` | OAuth, account usage, model list, Responses |
 | DeepSeek | `provider-deepseek` / `deepseek` | Chat Completions, Responses, model list, user balance |
 | Exa | `provider-exa` / `exa` | Search |
@@ -54,6 +54,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Optional composed clients exist only for providers where they remove useful
 repetition. Standalone capability functions remain the primary API.
+
+With the `civitai` feature, public metadata lookups require no API key.
+Use `model_version_detail` for the full file list and `model_version_mini`
+for a default or selected file summary.
+
+```rust
+use provider::civitai::capability::{model_version_detail, model_version_mini};
+
+async fn inspect(client: &reqwest::Client) -> Result<(), Box<dyn std::error::Error>> {
+    let version = model_version_detail::call(client, 290640).await?;
+    if let Some(file) = version.file_by_id(228616) {
+        let request = model_version_mini::Request::for_file(version.id, file.id);
+        let summary = model_version_mini::call(client, &request).await?;
+        println!("{} {:?} {:?}", file.name, file.size_kb, summary.weights_locked);
+    }
+    Ok(())
+}
+```
+
+Use `Request::new(version_id)` to omit the Mini file selector. Its
+`default_file_id` describes the generation default. Locked responses can
+omit the filename, size and hashes. Download URLs are returned as data only.
+
+`model_version_by_hash::call(client, hash)` accepts a caller-supplied
+`Blake3Hash`. Use `version.files_by_blake3(hash)` to inspect all matching
+files, including auxiliary files. `primary_file()` returns a file only when
+exactly one is marked primary.
 
 For Civitai previews, pass a discovered `PreviewMedia` to
 `preview_image::stream` or `preview_video::stream`. The returned stream

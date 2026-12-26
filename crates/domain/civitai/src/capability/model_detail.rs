@@ -3,84 +3,14 @@
 //! Endpoint behavior follows the official
 //! [Models API](https://developer.civitai.com/site/reference/models).
 
-use std::{error, fmt};
-
-use reqwest::{Client, StatusCode, header};
+use reqwest::{Client, header};
 
 use crate::model::Model;
 
 const ENDPOINT: &str = "https://civitai.red/api/v1/models";
 const USER_AGENT: &str = concat!("provider-civitai/", env!("CARGO_PKG_VERSION"));
 
-pub enum Error {
-    Exchange(reqwest::Error),
-    /// Reading the response body failed after receiving the HTTP status.
-    BodyRead {
-        status: StatusCode,
-        source: reqwest::Error,
-    },
-    Response {
-        status: StatusCode,
-        body: String,
-    },
-    Decode {
-        source: serde_json::Error,
-        body: String,
-    },
-}
-
-impl Error {
-    pub fn status(&self) -> Option<StatusCode> {
-        match self {
-            Self::Response { status, .. } | Self::BodyRead { status, .. } => Some(*status),
-            _ => None,
-        }
-    }
-
-    pub fn raw_body(&self) -> Option<&str> {
-        match self {
-            Self::Response { body, .. } | Self::Decode { body, .. } => Some(body),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Debug for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, formatter)
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BodyRead { status, .. } => {
-                write!(
-                    formatter,
-                    "Civitai response body read failed after HTTP {status}"
-                )
-            }
-            Self::Exchange(_) => formatter.write_str("Civitai model detail request failed"),
-            Self::Response { status, .. } => {
-                write!(formatter, "Civitai model detail returned HTTP {status}")
-            }
-            Self::Decode { .. } => {
-                formatter.write_str("Civitai model detail returned invalid JSON")
-            }
-        }
-    }
-}
-
-impl error::Error for Error {
-    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        match self {
-            Self::BodyRead { source, .. } => Some(source),
-            Self::Exchange(source) => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            Self::Response { .. } => None,
-        }
-    }
-}
+super::lookup_error::define!("model detail");
 
 pub async fn call(client: &Client, model_id: u64) -> Result<Model, Error> {
     fetch_at(client, model_id, ENDPOINT).await

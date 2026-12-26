@@ -1,0 +1,31 @@
+{
+  "id": 155933,
+  "modelId": 140686,
+  "name": "v1.0",
+  "air": "urn:air:sdxl:vae:civitai:140686@155933",
+  "baseModel": "SDXL 1.0",
+  "model": {
+    "name": "FIX FP16 Errors SDXL - Lower Memory use! --- sdxl-vae-fp16-fix by madebyollin",
+    "type": "VAE",
+    "nsfw": false,
+    "poi": false
+  },
+  "files": [
+    {
+      "id": 233666,
+      "name": "sdxl_vae.safetensors",
+      "type": "Model",
+      "primary": true,
+      "sizeKB": 326798.009765625,
+      "hashes": {
+        "AutoV1": "584F63AB",
+        "AutoV2": "235745AF8D",
+        "SHA256": "235745AF8D86BF4A4C1B5B4F529868B37019A10F7C0B2E79AD0ABCA3A22BC6E1",
+        "CRC32": "5BB75FB4",
+        "BLAKE3": "D46EB6988A26BCAF9E9CFA5E5C6264C4EE1A70F2018F33B8BC2DD7CA0681B490",
+        "AutoV3": "55F20A1016E7",
+        "SHA256_12": "235745AF8D86"
+      }
+    }
+  ]
+}

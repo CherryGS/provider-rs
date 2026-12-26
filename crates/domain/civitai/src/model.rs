@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::hash::Blake3Hash;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
@@ -129,6 +131,31 @@ pub struct ModelVersion {
     pub extra: BTreeMap<String, Value>,
 }
 
+impl ModelVersion {
+    /// Returns a file only if exactly one file is explicitly marked primary.
+    pub fn primary_file(&self) -> Option<&ModelFile> {
+        let mut matches = self.files.iter().filter(|file| file.primary == Some(true));
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+
+    pub fn file_by_id(&self, id: u64) -> Option<&ModelFile> {
+        self.files.iter().find(|file| file.id == id)
+    }
+
+    /// Match the exact Civitai file type, such as `Model`, `VAE` or `Archive`.
+    pub fn files_by_kind<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a ModelFile> {
+        self.files.iter().filter(move |file| file.kind == kind)
+    }
+
+    /// Return every digest match in response order, regardless of primary status.
+    pub fn files_by_blake3(&self, hash: Blake3Hash) -> impl Iterator<Item = &ModelFile> {
+        self.files
+            .iter()
+            .filter(move |file| file.blake3() == Some(hash))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelFile {
@@ -151,6 +178,32 @@ pub struct ModelFile {
     pub metadata: BTreeMap<String, Value>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+impl ModelFile {
+    /// Missing or malformed digests return `None`. Raw values remain in `hashes`.
+    pub fn blake3(&self) -> Option<Blake3Hash> {
+        self.hashes.get("BLAKE3")?.parse().ok()
+    }
+
+    /// Only the full hexadecimal SHA256 field qualifies.
+    pub fn sha256(&self) -> Option<&str> {
+        let value = self.hashes.get("SHA256")?;
+        (value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())).then_some(value)
+    }
+
+    pub fn format(&self) -> Option<&str> {
+        self.metadata.get("format")?.as_str()
+    }
+
+    pub fn fp(&self) -> Option<&str> {
+        self.metadata.get("fp")?.as_str()
+    }
+
+    /// The metadata label (e.g. `pruned`), independent of the numeric `size_kb`.
+    pub fn size_variant(&self) -> Option<&str> {
+        self.metadata.get("size")?.as_str()
+    }
 }
 
 fn nullable_map<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>

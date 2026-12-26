@@ -3,160 +3,15 @@
 //! Endpoint behavior follows the official
 //! [Model Versions API](https://developer.civitai.com/site/reference/model-versions).
 
-use std::{error, fmt, str::FromStr};
+use reqwest::{Client, header};
 
-use reqwest::{Client, StatusCode, header};
-
+pub use crate::hash::{Blake3Hash, ParseBlake3HashError};
 use crate::model::ModelVersion;
 
 const ENDPOINT: &str = "https://civitai.red/api/v1/model-versions/by-hash";
 const USER_AGENT: &str = concat!("provider-civitai/", env!("CARGO_PKG_VERSION"));
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Blake3Hash([u8; 32]);
-
-impl Blake3Hash {
-    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-
-    pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
-    pub const fn into_bytes(self) -> [u8; 32] {
-        self.0
-    }
-}
-
-impl From<[u8; 32]> for Blake3Hash {
-    fn from(value: [u8; 32]) -> Self {
-        Self::from_bytes(value)
-    }
-}
-
-impl FromStr for Blake3Hash {
-    type Err = ParseBlake3HashError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value.len() != 64 {
-            return Err(ParseBlake3HashError::InvalidLength);
-        }
-
-        let mut bytes = [0; 32];
-        let (pairs, _) = value.as_bytes().as_chunks::<2>();
-        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
-            let high = decode_hex_digit(high).ok_or(ParseBlake3HashError::InvalidCharacter)?;
-            let low = decode_hex_digit(low).ok_or(ParseBlake3HashError::InvalidCharacter)?;
-            *byte = (high << 4) | low;
-        }
-
-        Ok(Self(bytes))
-    }
-}
-
-impl fmt::Display for Blake3Hash {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 {
-            write!(formatter, "{byte:02X}")?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ParseBlake3HashError {
-    InvalidLength,
-    InvalidCharacter,
-}
-
-impl fmt::Display for ParseBlake3HashError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidLength => {
-                formatter.write_str("BLAKE3 hash must contain 64 hexadecimal characters")
-            }
-            Self::InvalidCharacter => {
-                formatter.write_str("BLAKE3 hash contains a non-hexadecimal character")
-            }
-        }
-    }
-}
-
-impl error::Error for ParseBlake3HashError {}
-
-pub enum Error {
-    Exchange(reqwest::Error),
-    /// Reading the response body failed after receiving the HTTP status.
-    BodyRead {
-        status: StatusCode,
-        source: reqwest::Error,
-    },
-    Response {
-        status: StatusCode,
-        body: String,
-    },
-    Decode {
-        source: serde_json::Error,
-        body: String,
-    },
-}
-
-impl Error {
-    pub fn status(&self) -> Option<StatusCode> {
-        match self {
-            Self::Response { status, .. } | Self::BodyRead { status, .. } => Some(*status),
-            _ => None,
-        }
-    }
-
-    pub fn raw_body(&self) -> Option<&str> {
-        match self {
-            Self::Response { body, .. } | Self::Decode { body, .. } => Some(body),
-            Self::Exchange(_) | Self::BodyRead { .. } => None,
-        }
-    }
-}
-
-impl fmt::Debug for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, formatter)
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BodyRead { status, .. } => {
-                write!(
-                    formatter,
-                    "Civitai response body read failed after HTTP {status}"
-                )
-            }
-            Self::Exchange(_) => formatter.write_str("Civitai model-version hash lookup failed"),
-            Self::Response { status, .. } => {
-                write!(
-                    formatter,
-                    "Civitai model-version hash lookup returned HTTP {status}"
-                )
-            }
-            Self::Decode { .. } => {
-                formatter.write_str("Civitai model-version hash lookup returned invalid JSON")
-            }
-        }
-    }
-}
-
-impl error::Error for Error {
-    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        match self {
-            Self::BodyRead { source, .. } => Some(source),
-            Self::Exchange(source) => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            Self::Response { .. } => None,
-        }
-    }
-}
+super::lookup_error::define!("model-version hash lookup", " failed");
 
 pub async fn call(client: &Client, hash: Blake3Hash) -> Result<ModelVersion, Error> {
     fetch_at(client, hash, ENDPOINT).await
@@ -181,15 +36,6 @@ async fn fetch_at(
         |source, body| Error::Decode { source, body },
     )
     .await
-}
-
-const fn decode_hex_digit(value: u8) -> Option<u8> {
-    match value {
-        b'0'..=b'9' => Some(value - b'0'),
-        b'a'..=b'f' => Some(value - b'a' + 10),
-        b'A'..=b'F' => Some(value - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -260,6 +106,26 @@ mod tests {
         assert!(headers.contains("\r\naccept: application/json\r\n"));
         assert!(headers.contains("\r\nuser-agent: provider-civitai/"));
         assert!(!headers.contains("\r\nauthorization:"));
+    }
+
+    #[tokio::test]
+    async fn auxiliary_vae_resolves_to_its_own_version_as_a_primary_model() {
+        let checkpoint: crate::model::ModelVersion =
+            serde_json::from_str(include_str!("../../tests/fixtures/model_version.json")).unwrap();
+        let auxiliary = checkpoint.files_by_kind("VAE").next().unwrap();
+        let digest = auxiliary.blake3().unwrap();
+        let (base, _requests) = provider_test_support::serve_json(
+            "200 OK",
+            include_str!("../../tests/fixtures/model_version_by_hash.json"),
+        );
+        let version = fetch_at(&Client::new(), digest, &base).await.unwrap();
+        assert_eq!((version.model_id, version.id), (Some(140686), 155933));
+        assert_ne!(version.id, checkpoint.id);
+        let matched = version.files_by_blake3(digest).next().unwrap();
+        assert_eq!(matched.id, auxiliary.id);
+        assert_eq!(matched.kind, "Model");
+        assert_eq!(matched.size_kb, auxiliary.size_kb);
+        assert_eq!(version.primary_file().unwrap().id, matched.id);
     }
 
     #[tokio::test]
