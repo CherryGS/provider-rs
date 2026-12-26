@@ -29,8 +29,33 @@ pub fn serve_with_headers(
     headers: &'static [(&'static str, &'static str)],
     response_body: impl AsRef<[u8]>,
 ) -> (String, Receiver<String>) {
-    let body = response_body.as_ref();
-    serve_with_length(status, content_type, headers, body, body.len())
+    let body = response_body.as_ref().to_owned();
+    serve_with_length(status, content_type, headers, body.len(), move |stream| {
+        stream.write_all(&body).expect("write response body");
+    })
+}
+
+/// The second part is withheld until the caller has observed the first.
+pub fn serve_in_parts(
+    content_type: &'static str,
+    first: &'static [u8],
+    second: &'static [u8],
+) -> (String, Receiver<String>, mpsc::Sender<()>) {
+    let (resume, paused) = mpsc::channel();
+    let (url, requests) = serve_with_length(
+        "200 OK",
+        content_type,
+        &[],
+        first.len() + second.len(),
+        move |stream| {
+            stream.write_all(first).expect("write first part");
+            paused
+                .recv_timeout(Duration::from_secs(5))
+                .expect("client read first part");
+            stream.write_all(second).expect("write second part");
+        },
+    );
+    (url, requests, resume)
 }
 
 /// Sends a partial body and closes the connection before Content-Length is met.
@@ -38,19 +63,20 @@ pub fn serve_truncated(
     status: &'static str,
     content_type: &'static str,
 ) -> (String, Receiver<String>) {
-    serve_with_length(status, content_type, &[], b"{}", 4)
+    serve_with_length(status, content_type, &[], 4, |stream| {
+        stream.write_all(b"{}").expect("write truncated body");
+    })
 }
 
 fn serve_with_length(
     status: &'static str,
     content_type: &'static str,
     headers: &'static [(&'static str, &'static str)],
-    response_body: &[u8],
     content_length: usize,
+    write_body: impl FnOnce(&mut TcpStream) + Send + 'static,
 ) -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
     let address = listener.local_addr().expect("test server address");
-    let response_body = response_body.to_owned();
     let (sender, receiver) = mpsc::channel();
 
     thread::spawn(move || {
@@ -71,9 +97,7 @@ fn serve_with_length(
             write!(stream, "{name}: {value}\r\n").expect("write response header");
         }
         stream.write_all(b"\r\n").expect("finish response headers");
-        stream
-            .write_all(&response_body)
-            .expect("write response body");
+        write_body(&mut stream);
     });
 
     (format!("http://{address}"), receiver)

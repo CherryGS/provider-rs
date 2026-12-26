@@ -3,8 +3,8 @@
 //! Model responses include video entries in `model_versions[].images`, marked
 //! with `kind == Some("video")`. The discovered URL is used unchanged; the
 //! response content type, not its filename, determines whether it is video.
-//! The whole body is buffered in memory. Redirects and timeouts belong to the
-//! caller-owned client, as they do for preview images.
+//! Use [call] for a buffered response or [stream] for incremental reads.
+//! Redirects and timeouts belong to the caller-owned client.
 //!
 //! Discovery follows Civitai's [model response] and [media URL builder].
 //!
@@ -32,6 +32,7 @@ use std::{error, fmt};
 use bytes::Bytes;
 use reqwest::{Client, StatusCode, Url, header};
 
+use super::preview;
 use crate::model::PreviewMedia;
 
 const USER_AGENT: &str = concat!("provider-civitai/", env!("CARGO_PKG_VERSION"));
@@ -112,12 +113,77 @@ impl error::Error for Error {
     }
 }
 
+/// A validated preview whose body is read on demand.
+pub struct Stream {
+    pub content_type: String,
+    response: reqwest::Response,
+}
+
+impl fmt::Debug for Stream {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Stream")
+            .field("content_type", &self.content_type)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Stream {
+    /// Return the next available bytes, or None at the end of the body.
+    /// Chunk boundaries have no relation to media frames.
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
+        let status = self.response.status();
+        self.response
+            .chunk()
+            .await
+            .map_err(|source| Error::BodyRead { status, source })
+    }
+}
+
+/// Download the entire preview into memory.
 pub async fn call(client: &Client, preview: &PreviewMedia) -> Result<Response, Error> {
-    let url = validate_url(&preview.url)?;
+    let url = preview::validate_url(&preview.url).ok_or(Error::InvalidPreviewUrl)?;
     fetch_from(client, url).await
 }
 
+/// Open a preview without buffering the successful response body.
+/// Non-success responses are read in full to preserve error diagnostics.
+///
+/// ```no_run
+/// # async fn example(client: &reqwest::Client, preview: &provider_civitai::model::PreviewMedia) -> Result<(), Box<dyn std::error::Error>> {
+/// use provider_civitai::capability::preview_video;
+///
+/// let mut video = preview_video::stream(client, preview).await?;
+/// let mut size = 0_u64;
+/// while let Some(chunk) = video.chunk().await? {
+///     size += chunk.len() as u64;
+/// }
+/// println!("{} ({size} bytes)", video.content_type);
+/// # Ok(())
+/// # }
+/// ```
+pub async fn stream(client: &Client, preview: &PreviewMedia) -> Result<Stream, Error> {
+    let url = preview::validate_url(&preview.url).ok_or(Error::InvalidPreviewUrl)?;
+    stream_from(client, url).await
+}
+
 async fn fetch_from(client: &Client, url: Url) -> Result<Response, Error> {
+    let Stream {
+        content_type,
+        response,
+    } = stream_from(client, url).await?;
+    let status = response.status();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|source| Error::BodyRead { status, source })?;
+    Ok(Response {
+        content_type,
+        bytes,
+    })
+}
+
+async fn stream_from(client: &Client, url: Url) -> Result<Stream, Error> {
     let response = client
         .get(url)
         .header(header::ACCEPT, "video/*")
@@ -125,52 +191,18 @@ async fn fetch_from(client: &Client, url: Url) -> Result<Response, Error> {
         .send()
         .await
         .map_err(Error::Exchange)?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response
-            .bytes()
-            .await
-            .map_err(|source| Error::BodyRead { status, source })?;
-        return Err(Error::Response {
-            status,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        });
-    }
-
-    let content_type = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| {
-            value
-                .as_bytes()
-                .get(..6)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"video/"))
-        })
-        .ok_or(Error::UnexpectedContentType)?
-        .to_owned();
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|source| Error::BodyRead { status, source })?;
-
-    Ok(Response {
+    let (response, content_type) = preview::check_response(
+        response,
+        "video",
+        Error::UnexpectedContentType,
+        |status, source| Error::BodyRead { status, source },
+        |status, body| Error::Response { status, body },
+    )
+    .await?;
+    Ok(Stream {
         content_type,
-        bytes,
+        response,
     })
-}
-
-fn validate_url(value: &str) -> Result<Url, Error> {
-    let url = Url::parse(value).map_err(|_| Error::InvalidPreviewUrl)?;
-    if url.scheme() != "https"
-        || url.host_str() != Some("image.civitai.com")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(Error::InvalidPreviewUrl);
-    }
-    Ok(url)
 }
 
 #[cfg(test)]
@@ -179,7 +211,7 @@ mod tests {
 
     use reqwest::{Client, StatusCode, Url};
 
-    use super::{Error, call, fetch_from};
+    use super::{Error, call, fetch_from, stream, stream_from};
     use provider_test_support::serve;
 
     use crate::model::PreviewMedia;
@@ -224,6 +256,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn streams_before_the_server_finishes_sending() {
+        let (endpoint, requests, resume) =
+            provider_test_support::serve_in_parts("Video/MP4", b"\0\xff", b"ftyp");
+        let mut video = stream_from(&Client::new(), Url::parse(&endpoint).expect("test URL"))
+            .await
+            .expect("video headers");
+        assert_eq!(video.content_type, "Video/MP4");
+        let mut bytes = Vec::new();
+        while bytes.len() < 2 {
+            let chunk = video.chunk().await.expect("read prefix").expect("prefix");
+            bytes.extend_from_slice(&chunk);
+        }
+        assert_eq!(bytes, b"\0\xff");
+        resume.send(()).expect("release remaining bytes");
+        while let Some(chunk) = video.chunk().await.expect("read video") {
+            bytes.extend_from_slice(&chunk);
+        }
+        assert_eq!(bytes, b"\0\xffftyp");
+        requests.recv().expect("captured request");
+    }
+
+    #[tokio::test]
     async fn rejects_untrusted_urls_before_requesting() {
         for url in [
             "not a URL",
@@ -238,6 +292,10 @@ mod tests {
                 call(&Client::new(), &preview(url)).await,
                 Err(Error::InvalidPreviewUrl)
             ));
+            assert!(matches!(
+                stream(&Client::new(), &preview(url)).await,
+                Err(Error::InvalidPreviewUrl)
+            ));
         }
     }
 
@@ -245,7 +303,9 @@ mod tests {
     fn accepts_official_video_urls_without_rewriting() {
         let url = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/media/original=true/7.mp4";
         assert_eq!(
-            super::validate_url(url).expect("official URL").as_str(),
+            super::preview::validate_url(url)
+                .expect("official URL")
+                .as_str(),
             url
         );
     }
@@ -297,6 +357,25 @@ mod tests {
         assert_eq!(error.raw_body(), Some(r#"{"error":"preview unavailable"}"#));
         assert!(!error.to_string().contains("preview unavailable"));
         requests.recv().expect("captured request");
+    }
+
+    #[tokio::test]
+    async fn reports_truncated_stream_with_received_status() {
+        let (endpoint, _requests) =
+            provider_test_support::serve_truncated("206 Partial Content", "video/webm");
+        let mut video = stream_from(&Client::new(), Url::parse(&endpoint).expect("test URL"))
+            .await
+            .expect("valid video headers");
+        let error = loop {
+            match video.chunk().await {
+                Ok(Some(_)) => continue,
+                Ok(None) => panic!("truncated stream ended successfully"),
+                Err(error) => break error,
+            }
+        };
+        assert!(matches!(error, Error::BodyRead { .. }));
+        assert_eq!(error.status(), Some(StatusCode::PARTIAL_CONTENT));
+        assert!(std::error::Error::source(&error).is_some());
     }
 
     #[tokio::test]

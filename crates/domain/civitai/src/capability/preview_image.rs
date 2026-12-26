@@ -1,5 +1,7 @@
 //! Retrieval of preview images discovered in Civitai model responses.
 //!
+//! Use [call] for a buffered response or [stream] for incremental reads.
+//!
 //! Preview fields follow the official [Model Versions API]. The allowed
 //! production image origin follows Civitai's [pinned host configuration].
 //!
@@ -11,6 +13,7 @@ use std::{error, fmt};
 use bytes::Bytes;
 use reqwest::{Client, StatusCode, Url, header};
 
+use super::preview;
 use crate::model::PreviewMedia;
 
 const USER_AGENT: &str = concat!("provider-civitai/", env!("CARGO_PKG_VERSION"));
@@ -91,12 +94,63 @@ impl error::Error for Error {
     }
 }
 
+/// A validated preview whose body is read on demand.
+pub struct Stream {
+    pub content_type: String,
+    response: reqwest::Response,
+}
+
+impl fmt::Debug for Stream {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Stream")
+            .field("content_type", &self.content_type)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Stream {
+    /// Return the next available bytes, or None at the end of the body.
+    /// Chunk boundaries have no relation to media frames.
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
+        let status = self.response.status();
+        self.response
+            .chunk()
+            .await
+            .map_err(|source| Error::BodyRead { status, source })
+    }
+}
+
+/// Download the entire preview into memory.
 pub async fn call(client: &Client, preview: &PreviewMedia) -> Result<Response, Error> {
-    let url = validate_url(&preview.url)?;
+    let url = preview::validate_url(&preview.url).ok_or(Error::InvalidPreviewUrl)?;
     fetch_from(client, url).await
 }
 
+/// Open a preview without buffering the successful response body.
+/// Non-success responses are read in full to preserve error diagnostics.
+pub async fn stream(client: &Client, preview: &PreviewMedia) -> Result<Stream, Error> {
+    let url = preview::validate_url(&preview.url).ok_or(Error::InvalidPreviewUrl)?;
+    stream_from(client, url).await
+}
+
 async fn fetch_from(client: &Client, url: Url) -> Result<Response, Error> {
+    let Stream {
+        content_type,
+        response,
+    } = stream_from(client, url).await?;
+    let status = response.status();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|source| Error::BodyRead { status, source })?;
+    Ok(Response {
+        content_type,
+        bytes,
+    })
+}
+
+async fn stream_from(client: &Client, url: Url) -> Result<Stream, Error> {
     let response = client
         .get(url)
         .header(header::ACCEPT, "image/*")
@@ -104,52 +158,18 @@ async fn fetch_from(client: &Client, url: Url) -> Result<Response, Error> {
         .send()
         .await
         .map_err(Error::Exchange)?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response
-            .bytes()
-            .await
-            .map_err(|source| Error::BodyRead { status, source })?;
-        return Err(Error::Response {
-            status,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        });
-    }
-
-    let content_type = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| {
-            value
-                .as_bytes()
-                .get(..6)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"image/"))
-        })
-        .ok_or(Error::UnexpectedContentType)?
-        .to_owned();
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|source| Error::BodyRead { status, source })?;
-
-    Ok(Response {
+    let (response, content_type) = preview::check_response(
+        response,
+        "image",
+        Error::UnexpectedContentType,
+        |status, source| Error::BodyRead { status, source },
+        |status, body| Error::Response { status, body },
+    )
+    .await?;
+    Ok(Stream {
         content_type,
-        bytes,
+        response,
     })
-}
-
-fn validate_url(value: &str) -> Result<Url, Error> {
-    let url = Url::parse(value).map_err(|_| Error::InvalidPreviewUrl)?;
-    if url.scheme() != "https"
-        || url.host_str() != Some("image.civitai.com")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(Error::InvalidPreviewUrl);
-    }
-    Ok(url)
 }
 
 #[cfg(test)]
@@ -158,7 +178,7 @@ mod tests {
 
     use reqwest::{Client, StatusCode, Url};
 
-    use super::{Error, call, fetch_from};
+    use super::{Error, call, fetch_from, stream, stream_from};
     use provider_test_support::serve;
 
     use crate::model::PreviewMedia;
@@ -203,9 +223,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn streams_binary_image_with_original_content_type() {
+        let (endpoint, _requests) = serve("200 OK", "Image/PNG", b"\x89PNG\r\n\x1a\n");
+        let mut image = stream_from(&Client::new(), Url::parse(&endpoint).expect("test URL"))
+            .await
+            .expect("valid image headers");
+        assert_eq!(image.content_type, "Image/PNG");
+        let mut bytes = Vec::new();
+        while let Some(chunk) = image.chunk().await.expect("image chunk") {
+            bytes.extend_from_slice(&chunk);
+        }
+        assert_eq!(bytes, b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[tokio::test]
     async fn rejects_untrusted_urls_and_non_image_responses() {
         assert!(matches!(
             call(&Client::new(), &preview("https://example.com/preview.jpeg")).await,
+            Err(Error::InvalidPreviewUrl)
+        ));
+        assert!(matches!(
+            stream(&Client::new(), &preview("https://example.com/preview.jpeg")).await,
             Err(Error::InvalidPreviewUrl)
         ));
 

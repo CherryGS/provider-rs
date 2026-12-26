@@ -13,7 +13,7 @@ stability guarantees matter.
 | Provider | Workspace crate / facade feature | Capabilities |
 | --- | --- | --- |
 | Anthropic | `provider-anthropic` / `anthropic` | Messages, token count, model list |
-| Civitai | `provider-civitai` / `civitai` | Model search, model detail, preview image, preview video |
+| Civitai | `provider-civitai` / `civitai` | Model search, model detail, version lookup by BLAKE3, buffered and streaming previews (image and video) |
 | Codex | `provider-codex` / `codex` | OAuth, account usage, model list, Responses |
 | DeepSeek | `provider-deepseek` / `deepseek` | Chat Completions, Responses, model list, user balance |
 | Exa | `provider-exa` / `exa` | Search |
@@ -54,6 +54,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Optional composed clients exist only for providers where they remove useful
 repetition. Standalone capability functions remain the primary API.
+
+For Civitai previews, pass a discovered `PreviewMedia` to
+`preview_image::stream` or `preview_video::stream`. The returned stream
+exposes `content_type` and yields bytes through `chunk().await?` until
+it returns `None`. Use `call` to buffer an entire preview in memory.
 
 For Jev, enable the facade's `typesafe` feature (or depend on `provider-typesafe`
 directly). The caller loads `TYPESAFE_API_KEY` and passes it explicitly:
