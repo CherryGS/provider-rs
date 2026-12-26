@@ -8,6 +8,7 @@ Use Just recipes rather than raw Cargo commands.
 - `just rust-fmt` — format the workspace.
 - `just rust-fmt-check` — verify formatting without writing.
 - `just rust-lint` — lint the workspace, all targets.
+- `just rust-check-features` — check each provider facade feature in isolation.
 - `just rust-test-code <package> [args]` — run one package's code tests.
 - `just rust-test-doc <package> [args]` — run one package's doc tests.
 - `just rust-test-all` — run workspace code tests and doctests, excluding live tests.

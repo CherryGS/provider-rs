@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 bytes.workspace = true
 provider-json.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["query"] }
 serde.workspace = true
 serde_json.workspace = true
 

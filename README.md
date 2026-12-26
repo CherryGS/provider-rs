@@ -119,6 +119,10 @@ Run the complete formatting, lint, and test gate with:
 just rust-finalize
 ```
 
+After changing dependencies, run `just rust-check-features` to compile each
+provider through the facade with default features disabled. A workspace
+build can mask a missing feature if another crate enables it.
+
 `just rust-test-all` runs workspace code tests and doctests. The two live
 Codex tests are ignored by default, even when `CODEX_AUTH_PATH` is set.
 To run them, set `CODEX_AUTH_PATH` to a Codex auth file and use

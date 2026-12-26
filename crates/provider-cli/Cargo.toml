@@ -9,7 +9,7 @@ provider = { path = "../provider", default-features = false, features = ["codex"
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [[bin]]
 name = "provider"
