@@ -244,7 +244,7 @@ mod tests {
             Some(UPPER_HASH)
         );
         assert_eq!(
-            version.extra.get("air").and_then(serde_json::Value::as_str),
+            version.air.as_deref(),
             Some("urn:air:sdxl:lora:civitai:257749@290640")
         );
 

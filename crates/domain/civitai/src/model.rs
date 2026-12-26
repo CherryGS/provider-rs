@@ -12,6 +12,14 @@ pub struct Model {
     pub description: Option<String>,
     #[serde(rename = "type")]
     pub kind: String,
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub base_models: Vec<String>,
+    pub cover_image_id: Option<u64>,
+    pub allow_no_credit: Option<bool>,
+    pub allow_commercial_use: Option<CommercialUse>,
+    pub allow_derivatives: Option<bool>,
+    pub allow_different_license: Option<bool>,
     #[serde(default)]
     pub nsfw: Option<bool>,
     #[serde(default)]
@@ -28,6 +36,27 @@ pub struct Model {
     pub tags: Vec<String>,
     #[serde(default)]
     pub model_versions: Vec<ModelVersion>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// Preserve both the list returned by the API and the single-string form.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum CommercialUse {
+    List(Vec<String>),
+    Text(String),
+}
+
+/// The abbreviated parent embedded in a standalone version response.
+#[derive(Debug, Deserialize)]
+pub struct ModelSummary {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub nsfw: Option<bool>,
+    pub poi: Option<bool>,
+    pub mode: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -64,7 +93,19 @@ pub struct ModelVersion {
     pub id: u64,
     #[serde(default)]
     pub model_id: Option<u64>,
+    pub model: Option<ModelSummary>,
+    pub air: Option<String>,
     pub name: String,
+    pub status: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub early_access_ends_at: Option<String>,
+    pub usage_control: Option<String>,
+    pub nsfw_level: Option<u32>,
+    pub trained_words: Option<Vec<String>>,
+    /// The referenced VAE version ID. File IDs belong to the files array.
+    pub vae_id: Option<u64>,
+    pub download_url: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -95,18 +136,29 @@ pub struct ModelFile {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: String,
-    #[serde(default)]
+    #[serde(default, rename = "sizeKB", alias = "sizeKb")]
     pub size_kb: Option<f64>,
+    pub pickle_scan_result: Option<String>,
+    pub virus_scan_result: Option<String>,
+    pub scanned_at: Option<String>,
     #[serde(default)]
     pub download_url: Option<String>,
     #[serde(default)]
     pub primary: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable_map")]
     pub hashes: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable_map")]
     pub metadata: BTreeMap<String, Value>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+fn nullable_map<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// A discovered preview. `kind` preserves the API's `type` (for example, `image`
@@ -130,3 +182,6 @@ pub struct PreviewMedia {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+
+#[cfg(test)]
+mod tests;

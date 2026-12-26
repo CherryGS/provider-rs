@@ -1,0 +1,153 @@
+{
+  "items": [
+    {
+      "id": 257749,
+      "name": "Pony Diffusion V6 XL",
+      "type": "Checkpoint",
+      "nsfw": false,
+      "nsfwLevel": 7,
+      "supportsGeneration": true,
+      "baseModels": [
+        "Pony",
+        "SD 1.5"
+      ],
+      "availability": "Public",
+      "coverImageId": null,
+      "allowNoCredit": false,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": false,
+      "userId": 492754,
+      "modelVersions": [
+        {
+          "id": 290640,
+          "name": "V6 (start with this one)",
+          "index": 0,
+          "baseModel": "Pony",
+          "baseModelType": "Standard",
+          "publishedAt": "2026-04-29T20:17:54.942Z",
+          "trainedWords": [],
+          "availability": "Public",
+          "nsfwLevel": 3,
+          "vaeId": 155933,
+          "flags": 8,
+          "supportsGeneration": true,
+          "downloadUrl": "https://civitai.red/api/download/models/290640",
+          "files": [
+            {
+              "id": 228616,
+              "name": "v6.safetensors",
+              "type": "Model",
+              "sizeKB": 6775430.712890625,
+              "metadata": {
+                "format": "SafeTensor",
+                "size": "pruned",
+                "fp": "fp16"
+              },
+              "hashes": {
+                "AutoV1": "E577480D",
+                "AutoV2": "67AB2FD8EC",
+                "SHA256": "67AB2FD8EC439A89B3FEDB15CC65F54336AF163C7EB5E4F2ACC98F090A29B0B3",
+                "CRC32": "CFAD6694",
+                "BLAKE3": "E0BB278C0127A4AC4267498174E0226D6A0A77A636BDF82B770CF05D5B85D3CA",
+                "AutoV3": "E023C143436D",
+                "SHA256_12": "67AB2FD8EC43"
+              },
+              "primary": true,
+              "pickleScanResult": "Success",
+              "virusScanResult": "Success",
+              "scannedAt": "2025-09-30T18:34:49.911Z",
+              "downloadUrl": "https://civitai.red/api/download/models/290640"
+            },
+            {
+              "id": 233666,
+              "name": "sdxl_vae.safetensors",
+              "type": "VAE",
+              "sizeKB": 326798.009765625,
+              "metadata": {
+                "format": "SafeTensor",
+                "size": null,
+                "fp": null
+              },
+              "hashes": {
+                "AutoV1": "584F63AB",
+                "AutoV2": "235745AF8D",
+                "SHA256": "235745AF8D86BF4A4C1B5B4F529868B37019A10F7C0B2E79AD0ABCA3A22BC6E1",
+                "CRC32": "5BB75FB4",
+                "BLAKE3": "D46EB6988A26BCAF9E9CFA5E5C6264C4EE1A70F2018F33B8BC2DD7CA0681B490",
+                "AutoV3": "55F20A1016E7",
+                "SHA256_12": "235745AF8D86"
+              },
+              "pickleScanResult": "Success",
+              "virusScanResult": "Success",
+              "scannedAt": "2024-01-12T23:21:01.892Z",
+              "downloadUrl": "https://civitai.red/api/download/models/290640?type=VAE&format=SafeTensor"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 410919,
+      "name": "Looped Motion",
+      "type": "Workflows",
+      "nsfw": false,
+      "nsfwLevel": 1,
+      "supportsGeneration": false,
+      "baseModels": [
+        "SDXL 1.0",
+        "SD 1.5"
+      ],
+      "availability": "Public",
+      "coverImageId": null,
+      "allowNoCredit": false,
+      "allowCommercialUse": [
+        "RentCivit",
+        "Rent"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": false,
+      "userId": 3682,
+      "modelVersions": [
+        {
+          "id": 640517,
+          "name": "pack v2",
+          "index": 0,
+          "baseModel": "SDXL 1.0",
+          "baseModelType": "Standard",
+          "publishedAt": "2024-07-13T14:33:07.524Z",
+          "trainedWords": [],
+          "availability": "Public",
+          "nsfwLevel": 1,
+          "vaeId": null,
+          "flags": 0,
+          "supportsGeneration": false,
+          "downloadUrl": "https://civitai.red/api/download/models/640517",
+          "files": [
+            {
+              "id": 556225,
+              "name": "LoopedMotion2.zip",
+              "type": "Archive",
+              "sizeKB": 1490.302734375,
+              "metadata": {
+                "format": "Other",
+                "size": null,
+                "fp": null
+              },
+              "hashes": {},
+              "primary": true,
+              "pickleScanResult": "Success",
+              "virusScanResult": "Success",
+              "scannedAt": "2024-07-13T14:05:40.883Z",
+              "downloadUrl": "https://civitai.red/api/download/models/640517"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {}
+}

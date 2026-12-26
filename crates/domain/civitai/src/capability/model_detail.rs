@@ -120,6 +120,12 @@ mod tests {
             .expect("request succeeds");
 
         assert_eq!(model.name, "Pony Style");
+        assert_eq!(model.model_versions[0].files[0].size_kb, Some(12.5));
+        assert!(
+            !model.model_versions[0].files[0]
+                .extra
+                .contains_key("sizeKB")
+        );
         assert_eq!(
             model.model_versions[0].files[0]
                 .hashes
