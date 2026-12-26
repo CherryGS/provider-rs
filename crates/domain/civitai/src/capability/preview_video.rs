@@ -42,7 +42,6 @@ pub struct Response {
     pub bytes: Bytes,
 }
 
-#[derive(Debug)]
 pub enum Error {
     InvalidPreviewUrl,
     UnexpectedContentType,
@@ -71,6 +70,12 @@ impl Error {
             Self::Response { body, .. } => Some(body),
             _ => None,
         }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
     }
 }
 
@@ -315,4 +320,6 @@ mod tests {
             assert_eq!(error.raw_body(), None);
         }
     }
+
+    provider_test_support::test_error_redaction!(Error);
 }

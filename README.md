@@ -94,6 +94,10 @@ including a successful status when its body is truncated, and
 `std::error::Error::source()` preserves the underlying reqwest error. Consumers
 that exhaustively match an endpoint's error enum must handle `BodyRead`.
 
+Endpoint errors omit response bodies from both `Display` and `Debug`.
+Treat retained bodies and the underlying error chain as sensitive when
+logging them explicitly.
+
 ## CLI
 
 The narrow CLI currently exposes Codex account usage:

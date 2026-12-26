@@ -94,3 +94,37 @@ fn read_request(stream: &mut TcpStream) -> Vec<u8> {
 
     request
 }
+
+/// Check each endpoint's diagnostics with a body that would also appear in
+/// serde's type error. Only JSON endpoints retain a body on decode failure.
+#[macro_export]
+macro_rules! test_error_redaction {
+    ($error:ident $(, $decode:ident)?) => {
+        #[test]
+        fn redacts_response_diagnostics() {
+            const BODY: &str = r#""private-response-value""#;
+            let error = $error::Response {
+                status: reqwest::StatusCode::FORBIDDEN,
+                body: BODY.into(),
+            };
+            $crate::assert_redacted(&error, "private-response-value");
+            assert!(format!("{error:?}").contains("403"));
+
+            $(
+                let error = $error::$decode {
+                    source: serde_json::from_str::<u64>(BODY).expect_err("expected a number"),
+                    body: BODY.into(),
+                };
+                $crate::assert_redacted(&error, "private-response-value");
+                assert_eq!(error.raw_body(), Some(BODY));
+                assert!(std::error::Error::source(&error).is_some());
+            )?
+        }
+    };
+}
+
+pub fn assert_redacted(error: &impl std::error::Error, sensitive: &str) {
+    assert!(!error.to_string().contains(sensitive));
+    assert!(!format!("{error:?}").contains(sensitive));
+    assert!(!format!("{error:#?}").contains(sensitive));
+}

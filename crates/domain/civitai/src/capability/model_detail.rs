@@ -12,7 +12,6 @@ use crate::model::Model;
 const ENDPOINT: &str = "https://civitai.red/api/v1/models";
 const USER_AGENT: &str = concat!("provider-civitai/", env!("CARGO_PKG_VERSION"));
 
-#[derive(Debug)]
 pub enum Error {
     Exchange(reqwest::Error),
     /// Reading the response body failed after receiving the HTTP status.
@@ -43,6 +42,12 @@ impl Error {
             Self::Response { body, .. } | Self::Decode { body, .. } => Some(body),
             _ => None,
         }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
     }
 }
 
@@ -213,4 +218,6 @@ mod tests {
             assert_eq!(error.raw_body(), None);
         }
     }
+
+    provider_test_support::test_error_redaction!(Error, Decode);
 }

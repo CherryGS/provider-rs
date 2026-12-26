@@ -442,3 +442,5 @@ async fn preserves_exchange_error_source() {
             .is_some()
     );
 }
+
+provider_test_support::test_error_redaction!(Error, Decode);

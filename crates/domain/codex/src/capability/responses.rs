@@ -194,7 +194,6 @@ impl EventStream {
     }
 }
 
-#[derive(Debug)]
 pub enum Error {
     InvalidCredentials(&'static str),
     InvalidRequest(&'static str),
@@ -221,6 +220,12 @@ impl Error {
     }
 }
 
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -232,12 +237,17 @@ impl fmt::Display for Error {
             }
             Self::InvalidCredentials(field) => write!(formatter, "Codex {field} is empty"),
             Self::InvalidRequest(field) => write!(formatter, "Codex Responses {field} is empty"),
-            Self::Exchange(error) => write!(formatter, "Codex Responses request failed: {error}"),
+            Self::Exchange(_) => formatter.write_str("Codex Responses request failed"),
             Self::Response { status, .. } => {
                 write!(formatter, "Codex Responses request returned {status}")
             }
             Self::Utf8(error) => write!(formatter, "invalid Codex Responses event text: {error}"),
-            Self::Decode(error) => write!(formatter, "invalid Codex Responses event: {error}"),
+            Self::Decode(error) => write!(
+                formatter,
+                "invalid Codex Responses event at line {} column {}",
+                error.line(),
+                error.column()
+            ),
         }
     }
 }
@@ -685,4 +695,17 @@ mod tests {
         assert!(!error.to_string().contains(body));
         assert!(!error.to_string().contains("secret-token"));
     }
+
+    #[test]
+    fn redacts_invalid_event_values_but_keeps_the_source() {
+        let error = parse_frame(br#"data: "private-value""#)
+            .err()
+            .expect("an event must be an object");
+        assert!(matches!(error, Error::Decode(_)));
+        provider_test_support::assert_redacted(&error, "private-value");
+        let source = std::error::Error::source(&error).expect("JSON error");
+        assert!(source.to_string().contains("private-value"));
+    }
+
+    provider_test_support::test_error_redaction!(Error);
 }

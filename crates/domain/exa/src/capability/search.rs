@@ -118,7 +118,6 @@ pub struct SearchResult {
     pub extra: BTreeMap<String, Value>,
 }
 
-#[derive(Debug)]
 pub enum Error {
     InvalidCredentials,
     InvalidRequest(&'static str),
@@ -151,6 +150,12 @@ impl Error {
             Self::Response { body, .. } | Self::Decode { body, .. } => Some(body),
             _ => None,
         }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
     }
 }
 
@@ -385,4 +390,6 @@ mod tests {
             assert_eq!(error.raw_body(), None);
         }
     }
+
+    provider_test_support::test_error_redaction!(Error, Decode);
 }
