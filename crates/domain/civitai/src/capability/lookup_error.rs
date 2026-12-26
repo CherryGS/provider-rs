@@ -4,8 +4,9 @@ macro_rules! define {
     ($operation:literal) => {
         super::lookup_error::define!($operation, " request failed");
     };
-    ($operation:literal, $failure:literal) => {
+    ($operation:literal, $failure:literal $(, $invalid:ident)?) => {
         pub enum Error {
+            $($invalid(&'static str),)?
             Exchange(reqwest::Error),
             /// Reading the response body failed after receiving the HTTP status.
             BodyRead {
@@ -47,6 +48,9 @@ macro_rules! define {
         impl std::fmt::Display for Error {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 match self {
+                    $(Self::$invalid(field) => write!(
+                        formatter, concat!("Civitai ", $operation, " field `{}` is invalid"), field
+                    ),)?
                     Self::BodyRead { status, .. } => {
                         write!(
                             formatter,
@@ -75,6 +79,7 @@ macro_rules! define {
         impl std::error::Error for Error {
             fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
                 match self {
+                    $(Self::$invalid(_) => None,)?
                     Self::BodyRead { source, .. } => Some(source),
                     Self::Exchange(source) => Some(source),
                     Self::Decode { source, .. } => Some(source),

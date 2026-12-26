@@ -13,7 +13,7 @@ stability guarantees matter.
 | Provider | Workspace crate / facade feature | Capabilities |
 | --- | --- | --- |
 | Anthropic | `provider-anthropic` / `anthropic` | Messages, token count, model list |
-| Civitai | `provider-civitai` / `civitai` | Filtered model search, pagination, model detail, version comparisons, version detail and Mini, BLAKE3 lookup and file matching, buffered and streaming previews (image and video) |
+| Civitai | `provider-civitai` / `civitai` | Model and gallery search, model and version detail, Mini, version comparisons, BLAKE3 lookup and file matching, generation metadata and resource references, buffered and streaming previews |
 | Codex | `provider-codex` / `codex` | OAuth, account usage, model list, Responses |
 | DeepSeek | `provider-deepseek` / `deepseek` | Chat Completions, Responses, model list, user balance |
 | Exa | `provider-exa` / `exa` | Search |
@@ -94,7 +94,20 @@ omit the filename, size and hashes. Download URLs are returned as data only.
 files, including auxiliary files. `primary_file()` returns a file only when
 exactly one is marked primary.
 
-For Civitai previews, pass a discovered `PreviewMedia` to
+Use `image_search::Request::for_version(id)` to browse a gallery or
+`image_search::Request::for_image(id)` to look up a single item. Set
+`with_meta = Some(true)` to request generation parameters. Gallery filters
+include post, model, uploader, numeric tag IDs, base models and media type.
+Use `request.next_request(&page.metadata)` even if a page contains no items.
+
+`image.generation()` and `preview.generation()` expose optional parameters
+and resource lists while preserving the raw metadata. Use
+`image.referenced_version_ids()` for deduplicated version IDs, or inspect
+`generation.civitai_resources()` and `generation.resources()` to see each
+reference and its weight. Names and short hashes alone never generate IDs.
+
+For Civitai previews, pass a discovered `PreviewMedia` or the descriptor
+from a gallery image or video's `preview()` method to
 `preview_image::stream` or `preview_video::stream`. The returned stream
 exposes `content_type` and yields bytes through `chunk().await?` until
 it returns `None`. Use `call` to buffer an entire preview in memory.

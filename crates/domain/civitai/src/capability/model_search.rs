@@ -23,9 +23,9 @@
 //! # }
 //! ```
 
-use std::{collections::BTreeMap, error, fmt};
+use std::collections::BTreeMap;
 
-use reqwest::{Client, RequestBuilder, StatusCode, header};
+use reqwest::{Client, RequestBuilder, header};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -141,79 +141,7 @@ pub struct Metadata {
     pub extra: BTreeMap<String, Value>,
 }
 
-pub enum Error {
-    InvalidRequest(&'static str),
-    Exchange(reqwest::Error),
-    /// Reading the response body failed after receiving the HTTP status.
-    BodyRead {
-        status: StatusCode,
-        source: reqwest::Error,
-    },
-    Response {
-        status: StatusCode,
-        body: String,
-    },
-    Decode {
-        source: serde_json::Error,
-        body: String,
-    },
-}
-
-impl Error {
-    pub fn status(&self) -> Option<StatusCode> {
-        match self {
-            Self::Response { status, .. } | Self::BodyRead { status, .. } => Some(*status),
-            _ => None,
-        }
-    }
-
-    pub fn raw_body(&self) -> Option<&str> {
-        match self {
-            Self::Response { body, .. } | Self::Decode { body, .. } => Some(body),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Debug for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, formatter)
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BodyRead { status, .. } => {
-                write!(
-                    formatter,
-                    "Civitai response body read failed after HTTP {status}"
-                )
-            }
-            Self::InvalidRequest(field) => {
-                write!(formatter, "Civitai model search field `{field}` is invalid")
-            }
-            Self::Exchange(_) => formatter.write_str("Civitai model search request failed"),
-            Self::Response { status, .. } => {
-                write!(formatter, "Civitai model search returned HTTP {status}")
-            }
-            Self::Decode { .. } => {
-                formatter.write_str("Civitai model search returned invalid JSON")
-            }
-        }
-    }
-}
-
-impl error::Error for Error {
-    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        match self {
-            Self::BodyRead { source, .. } => Some(source),
-            Self::Exchange(source) => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-}
+super::lookup_error::define!("model search", " request failed", InvalidRequest);
 
 pub async fn call(client: &Client, request: &Request) -> Result<Response, Error> {
     search_at(client, request, ENDPOINT).await

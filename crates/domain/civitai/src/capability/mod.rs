@@ -1,3 +1,4 @@
+pub mod image_search;
 mod lookup_error;
 pub mod model_detail;
 pub mod model_search;
